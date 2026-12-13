@@ -1,0 +1,181 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pid_postgres
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_ETL_USER: ${DB_ETL_USER}
+      DB_ETL_PASSWORD: ${DB_ETL_PASSWORD}
+      DB_API_USER: ${DB_API_USER}
+      DB_API_PASSWORD: ${DB_API_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pid_net
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: pid_mosquitto
+    restart: unless-stopped
+    mem_limit: 64m
+    ports:
+      - "1883:1883"
+    environment:
+      MQTT_USERNAME: ${MQTT_USERNAME}
+      MQTT_PASSWORD: ${MQTT_PASSWORD}
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto_data:/mosquitto/data
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        rm -f /tmp/passwd
+        mosquitto_passwd -b -c /tmp/passwd "$$MQTT_USERNAME" "$$MQTT_PASSWORD"
+        chown mosquitto:mosquitto /tmp/passwd
+        chmod 0600 /tmp/passwd
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h 127.0.0.1 -p 1883 -u $$MQTT_USERNAME -P $$MQTT_PASSWORD -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - pid_net
+
+  prefect-server:
+    build: .
+    container_name: pid_prefect_server
+    restart: unless-stopped
+    mem_limit: 512m
+    command: ["prefect", "server", "start", "--host", "0.0.0.0", "--port", "4200"]
+    ports:
+      - "4200:4200"
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: sqlite+aiosqlite:////root/.prefect/prefect.db
+      PREFECT_UI_API_URL: http://localhost:4200/api
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    volumes:
+      - prefect_data:/root/.prefect
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4200/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - pid_net
+
+  prefect-worker:
+    build: .
+    container_name: pid_prefect_worker
+    restart: unless-stopped
+    mem_limit: 320m
+    env_file:
+      - .env
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+    command: ["python", "-m", "src.batch.weather_batch_flow"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prefect-server:
+        condition: service_healthy
+    networks:
+      - pid_net
+
+  stream-producer:
+    build: .
+    container_name: pid_stream_producer
+    restart: unless-stopped
+    mem_limit: 128m
+    env_file:
+      - .env
+    command: ["python", "-m", "src.stream.producer"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    networks:
+      - pid_net
+
+  stream-consumer:
+    build: .
+    container_name: pid_stream_consumer
+    restart: unless-stopped
+    mem_limit: 192m
+    env_file:
+      - .env
+    command: ["python", "-m", "src.stream.consumer"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    networks:
+      - pid_net
+
+  api:
+    build: .
+    container_name: pid_api
+    restart: unless-stopped
+    mem_limit: 192m
+    env_file:
+      - .env
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - pid_net
+
+  dashboard:
+    build: .
+    container_name: pid_dashboard
+    restart: unless-stopped
+    mem_limit: 320m
+    env_file:
+      - .env
+    command: ["streamlit", "run", "src/dashboard/app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+    ports:
+      - "8501:8501"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - pid_net
+
+volumes:
+  pg_data:
+  mosquitto_data:
+  prefect_data:
+
+networks:
+  pid_net:
+    driver: bridge
