@@ -1,3 +1,7 @@
 *.sh text eol=lf
 *.sql text eol=lf
 mosquitto.conf text eol=lf
+
+# Include application source code in GitHub language statistics
+*.py linguist-detectable=true -linguist-generated -linguist-vendored
+*.sql linguist-detectable=true -linguist-generated -linguist-vendored
