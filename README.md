@@ -200,7 +200,7 @@ Final-Project-PID-Kelompok-6/
 ### 9.1 Clone repository
 
 ```bash
-git clone https://github.com/D3ney/Final-Project-PID-Kelompok-6.git
+https://github.com/ZASKIAF/Final-Project-PID-Kelompok-6.git    
 cd Final-Project-PID-Kelompok-6
 ```
 
