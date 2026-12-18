@@ -249,10 +249,11 @@ docker compose logs -f --tail=100
 | Prefect UI | http://localhost:4200 |
 | FastAPI Swagger | http://localhost:8000/docs |
 | FastAPI Health | http://localhost:8000/health |
-| PostgreSQL | `localhost:5433` |
 | MQTT Broker | `localhost:1883` |
 
-Kredensial database dan API key diambil dari file `.env`. Port internal antar-container berbeda dari port yang diekspos ke host; konfigurasi lengkap ada pada `docker-compose.yml`.
+**PostgreSQL tidak dipublikasikan ke host.** Database hanya dapat diakses oleh layanan yang tergabung dalam jaringan internal Docker `pid_net`, menggunakan hostname `postgres` dan port internal `5432`. Karena itu, PostgreSQL tidak memiliki alamat `localhost` atau port host yang dapat diakses langsung dari laptop pada konfigurasi default.
+
+Kredensial database dan API key diambil dari file `.env`. FastAPI, Prefect Worker, Stream Producer, Stream Consumer, dan Dashboard terhubung ke PostgreSQL melalui jaringan internal Docker. Konfigurasi jaringan dan layanan dapat diperiksa pada `docker-compose.yml`.
 
 ### 9.5 Menghentikan layanan
 
@@ -285,6 +286,7 @@ Script data quality dan performance memasukkan data uji ke sistem. Jalankan pada
 
 - File `.env` berisi password database, kredensial MQTT, dan API key. File tersebut tidak boleh dimasukkan ke Git.
 - `.env.example` hanya berisi placeholder untuk membantu konfigurasi awal.
+- PostgreSQL tidak memublikasikan port database ke host; akses database dibatasi melalui jaringan internal Docker `pid_net` pada port `5432`.
 - PostgreSQL menggunakan role terpisah untuk proses ETL dan API.
 - Role API dibatasi pada schema yang dibutuhkan dan tidak diberi akses langsung ke schema `raw`.
 - MQTT broker menonaktifkan anonymous access dan menggunakan autentikasi.
