@@ -12,8 +12,6 @@ services:
       DB_ETL_PASSWORD: ${DB_ETL_PASSWORD}
       DB_API_USER: ${DB_API_USER}
       DB_API_PASSWORD: ${DB_API_PASSWORD}
-    ports:
-      - "5433:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
